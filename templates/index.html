@@ -1,0 +1,300 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="page-section">
+  <form id="collage-form" action="{{ url_for('make') }}" method="post" enctype="multipart/form-data" class="collage-form">
+    <div class="field-group">
+      <label>Images (PNG/JPG/WebP, multiple)
+        <input type="file" name="images" id="images" multiple accept="image/png,image/jpeg,image/webp" required>
+      </label>
+      <p class="hint">Current upload limit: {{ upload_limit_mb }}MB total. Use Source Max Side or raise MAX_UPLOAD_MB env var to handle huge batches.</p>
+    </div>
+    <fieldset class="card compact">
+      <legend>Client Compression</legend>
+      <div class="grid tight cols-auto">
+        <label>Client Max Side
+          <input type="number" name="client_max_side" placeholder="e.g. 1600" min="200" max="8000">
+        </label>
+        <label>Client JPEG Quality
+          <input type="number" step="0.05" name="client_quality" value="0.85" min="0.3" max="1">
+        </label>
+        <label class="check-inline">
+          <input type="checkbox" name="client_resize_enable"> <span>Enable Client Resize</span>
+        </label>
+        <label class="check-inline">
+          <input type="checkbox" name="client_auto_fit"> <span>Auto Fit Under Limit</span>
+        </label>
+        <div class="help-text span-2">If enabled, images are resized locally (before upload) to stay under the size limit. Originals never leave your machine.</div>
+      </div>
+      <div id="client-resize-status" class="status-line"></div>
+    </fieldset>
+
+    <div id="preview" class="preview thumbs"></div>
+    <div id="upload-size-msg" class="upload-msg"></div>
+    <div id="transform-panel" class="transform-panel tools" style="display:none;">
+      <span class="panel-label">Selected Image Tools:</span>
+      <div class="tool-buttons">
+        <button type="button" data-act="rot90" class="mini-btn">Rotate 90°</button>
+        <button type="button" data-act="rot180" class="mini-btn">Rotate 180°</button>
+        <button type="button" data-act="rot270" class="mini-btn">Rotate 270°</button>
+        <button type="button" data-act="cropSquare" class="mini-btn">Crop Square</button>
+        <button type="button" data-act="clear" class="mini-btn danger">Clear</button>
+      </div>
+    </div>
+
+    <div class="flex-row wrap gap">
+      <label>Layout
+        <select name="layout">
+          <option value="grid">Grid</option>
+          <option value="horizontal">Horizontal</option>
+          <option value="vertical">Vertical</option>
+          <option value="masonry">Masonry</option>
+          <option value="justified">Justified Rows</option>
+          <option value="circle">Circle (new)</option>
+          <option value="diagonal">Diagonal (new)</option>
+          <option value="hex">Hex (new)</option>
+          <option value="spiral">Spiral (new)</option>
+        </select>
+      </label>
+
+      <label>Background
+        <input type="color" name="background" value="#ffffff">
+      </label>
+      <label class="check-inline">
+        <input type="checkbox" name="transparent"> <span>Transparent (PNG/WebP)</span>
+      </label>
+
+      <label>Max Width (px)
+        <input type="number" name="max_width" value="1200" min="100" max="5000">
+      </label>
+      <label>Final Width (px)
+        <input type="number" name="final_width" placeholder="e.g. 1920" min="50" max="20000">
+      </label>
+      <label>Final Height (px)
+        <input type="number" name="final_height" placeholder="e.g. 1080" min="50" max="20000">
+      </label>
+      <label>Final Fill Mode
+        <select name="final_fill_mode">
+          <option value="auto" selected>Auto (fill if both dims else fit)</option>
+          <option value="contain">Contain (pad / fit)</option>
+          <option value="cover">Cover (crop overflow)</option>
+          <option value="stretch-grid">Stretch (grid only)</option>
+        </select>
+      </label>
+      <label class="check-inline">
+        <input type="checkbox" name="final_exact"> <span>Pad to Exact (contain only)</span>
+      </label>
+      <label>Source Max Side
+        <input type="number" name="source_max_side" placeholder="e.g. 3000" min="100" max="10000">
+      </label>
+      <p class="hint span-2">Tip: Large uploads can hit the {{ _max_upload_mb or 25 }}MB limit. Set a Source Max Side to reduce size, or raise MAX_UPLOAD_MB env var.</p>
+    </div>
+
+    <div class="flex-row wrap gap">
+      <label>Padding (px)
+        <input type="number" name="padding" value="8" min="0" max="100">
+      </label>
+
+      <label>Grid Columns
+        <input type="number" name="grid_cols" placeholder="auto" min="1" max="20">
+      </label>
+
+      <label>Output Format
+        <select name="output_format">
+          <option value="png">PNG (lossless)</option>
+          <option value="jpeg">JPEG</option>
+          <option value="webp">WebP</option>
+        </select>
+      </label>
+
+      <label>Quality (10-100)
+        <input type="number" name="quality" value="90" min="10" max="100">
+      </label>
+    </div>
+
+    <input type="hidden" name="order" id="order" />
+  <p class="hint">Drag thumbnails to reorder before generating. Order is applied left to right.</p>
+  <p class="hint">Circle layout arranges images radially; Diagonal lays them from top-left to bottom-right.</p>
+  <fieldset class="card compact" id="circle-opts">
+    <legend>Circle Options</legend>
+    <div class="grid cols-flex">
+      <label>Start Angle°
+        <input type="number" name="circle_start_angle" value="-90" step="1" min="-360" max="360">
+      </label>
+      <label>Direction
+        <select name="circle_direction">
+          <option value="cw">Clockwise</option>
+          <option value="ccw">Counter Clockwise</option>
+        </select>
+      </label>
+      <label>Radius (px)
+        <input type="number" name="circle_radius" placeholder="auto" min="10" max="10000">
+      </label>
+      <label class="check-inline">
+        <input type="checkbox" name="circle_mask" checked> <span>Mask (crops to circles)</span>
+      </label>
+      <label class="check-inline">
+        <input type="checkbox" name="circle_center_image"> <span>Center One Image</span>
+      </label>
+      <label>Center Index
+        <input type="number" name="circle_center_index" value="0" min="0" max="200">
+      </label>
+      <label>Center Scale
+        <input type="number" step="0.05" name="circle_center_scale" value="0.55" min="0.1" max="1.5">
+      </label>
+    </div>
+  </fieldset>
+  <fieldset class="card compact" id="diagonal-opts">
+    <legend>Diagonal Options</legend>
+    <div class="grid cols-flex">
+      <label>Direction
+        <select name="diagonal_direction">
+          <option value="down-right">Down Right</option>
+          <option value="down-left">Down Left</option>
+        </select>
+      </label>
+      <label>Overlap (px)
+        <input type="number" name="diagonal_overlap" value="0" min="0" max="1000">
+      </label>
+    </div>
+  </fieldset>
+  <fieldset class="card compact" id="hex-opts">
+    <legend>Hex Options</legend>
+    <div class="grid cols-flex">
+      <label>Cell Size (px)
+        <input type="number" name="hex_cell_size" value="160" min="20" max="1200">
+      </label>
+      <label>Gap (px)
+        <input type="number" name="hex_gap" value="8" min="0" max="400">
+      </label>
+    </div>
+  </fieldset>
+  <fieldset class="card compact" id="spiral-opts">
+    <legend>Spiral Options</legend>
+    <div class="grid cols-flex">
+      <label>Start Angle°
+        <input type="number" name="spiral_start_angle" value="-90" min="-360" max="360">
+      </label>
+      <label>Direction
+        <select name="spiral_direction">
+          <option value="cw">Clockwise</option>
+          <option value="ccw">Counter Clockwise</option>
+        </select>
+      </label>
+      <label>Angle Step°
+        <input type="number" name="spiral_angle_step" value="42" min="1" max="720">
+      </label>
+      <label>Spacing Factor
+        <input type="number" step="0.05" name="spiral_spacing" value="1.1" min="0.2" max="10">
+      </label>
+      <label>Scale Decay
+        <input type="number" step="0.05" name="spiral_scale_decay" value="0" min="0" max="0.9">
+      </label>
+    </div>
+  </fieldset>
+
+    <fieldset class="card">
+      <legend>Watermark (optional)</legend>
+      <div class="grid cols-flex">
+        <label>Text
+          <input type="text" name="watermark_text" placeholder="e.g. My Collage">
+        </label>
+        <label>Size
+          <input type="number" name="watermark_size" value="32" min="8" max="300">
+        </label>
+        <label>Color
+          <input type="color" name="watermark_color" value="#000000">
+        </label>
+        <label>Opacity (%)
+          <input type="number" name="watermark_opacity" value="40" min="0" max="100">
+        </label>
+        <label>Position
+          <select name="watermark_position">
+            <option value="bottom-right">Bottom Right</option>
+            <option value="bottom-left">Bottom Left</option>
+            <option value="top-right">Top Right</option>
+            <option value="top-left">Top Left</option>
+            <option value="center">Center</option>
+          </select>
+        </label>
+        <label>Stroke Size
+          <input type="number" name="watermark_stroke_size" value="0" min="0" max="20">
+        </label>
+        <label>Stroke Color
+          <input type="color" name="watermark_stroke_color" value="#000000">
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>Style</legend>
+      <div class="grid cols-flex">
+        <label>Border Size
+          <input type="number" name="border_size" value="0" min="0" max="200">
+        </label>
+        <label>Border Color
+          <input type="color" name="border_color" value="#000000">
+        </label>
+        <label>Corner Radius
+          <input type="number" name="corner_radius" value="0" min="0" max="500">
+        </label>
+        <label>Outer Margin
+          <input type="number" name="outer_margin" value="0" min="0" max="200">
+        </label>
+        <label>Justified Row Height
+          <input type="number" name="justified_row_height" value="240" min="40" max="800">
+        </label>
+        <label>Justified Tolerance
+          <input type="number" name="justified_tolerance" value="0.15" step="0.01" min="0.01" max="0.6">
+        </label>
+        <label class="check-inline">
+          <input type="checkbox" name="shuffle"> <span>Shuffle</span>
+        </label>
+        <label>Gradient Start
+          <input type="color" name="gradient_start" value="#ffffff">
+        </label>
+        <label>Gradient End
+          <input type="color" name="gradient_end" value="#ffffff">
+        </label>
+        <label>Gradient Direction
+          <select name="gradient_direction">
+            <option value="vertical">Vertical</option>
+            <option value="horizontal">Horizontal</option>
+          </select>
+        </label>
+        <label class="check-inline">
+          <input type="checkbox" name="drop_shadow"> <span>Drop Shadow</span>
+        </label>
+        <label>Shadow Radius
+          <input type="number" name="drop_shadow_radius" value="12" min="1" max="100">
+        </label>
+        <label>Shadow Offset X
+          <input type="number" name="drop_shadow_offset_x" value="8" min="-200" max="200">
+        </label>
+        <label>Shadow Offset Y
+          <input type="number" name="drop_shadow_offset_y" value="8" min="-200" max="200">
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset class="card">
+      <legend>Captions (Grid only)</legend>
+      <label>Enter one caption per line (will map to images in current order)
+        <textarea name="captions" rows="5" class="code-text" placeholder="First image caption\nSecond image caption"></textarea>
+      </label>
+    </fieldset>
+
+    <input type="hidden" name="transforms" id="transforms" />
+    <div class="actions">
+      <button type="submit" class="primary">Download Collage</button>
+      <button type="button" id="preview-btn" class="success">Preview Inline</button>
+  <button type="button" id="async-btn" class="indigo">Async Generate</button>
+  <button type="button" id="dark-toggle" class="indigo">Toggle Dark</button>
+    </div>
+    <div id="inline-result" class="inline-result" style="display:none;">
+      <img id="inline-img" alt="Preview" class="preview-output"/>
+      <div class="hint">Right-click & Save Image As... to save preview.</div>
+  <div id="async-progress" class="hint"></div>
+    </div>
+  </form>
+</section>
+{% endblock %}
