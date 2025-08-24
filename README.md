@@ -1,78 +1,107 @@
 # Collage Maker (Local-Only Flask App)
 
-Modern local web app to compose customizable image collages entirely on your machine (no external uploads or storage).
+Modern local web app to compose high‑quality, fully customizable image collages entirely on your machine (no external uploads or storage).
 
-## Current Feature Set
+## Current Feature Set (Updated)
 
 ### Layouts
-- Grid (auto columns or manual `Grid Columns`)
+Core + advanced algorithms:
+- Grid (auto square-ish by count or manual `Grid Columns`)
 - Horizontal strip
 - Vertical strip
-- Masonry (variable height columns)
-- Justified rows (target row height + tolerance)
+- Masonry (waterfall variable height columns)
+- Justified rows (target row height + tolerance balancing)
+- Circle (ring layout; optional center image, start angle, CW/CCW, optional circular masking, custom radius)
+- Diagonal (down-right / down-left with adjustable overlap for cascading effect)
+- Hex (honeycomb / pointy-top hex tiling with gap + masking)
+- Spiral (parametric golden-spiral-ish placement with angle step, spacing growth, scale decay)
+
+### Per-Layout Key Params
+Circle:
+- `circle_start_angle` (deg, default -90 top) | `circle_direction` cw|ccw
+- `circle_center_image` toggle + index + scale fraction
+- `circle_mask` to crop items to circles | `circle_radius` explicit override
+Diagonal:
+- `diagonal_direction` down-right|down-left | `diagonal_overlap` px overlap
+Hex:
+- `hex_cell_size` approximate width | `hex_gap` spacing
+Spiral:
+- `spiral_start_angle`, `spiral_direction` cw|ccw
+- `spiral_spacing` radial growth multiplier
+- `spiral_angle_step` degrees between placements
+- `spiral_scale_decay` 0..0.9 shrinking each successive image
 
 ### Image Handling
 - Unlimited (practical) multi-upload (PNG / JPEG / WebP)
-- Drag & drop reorder (order persisted to server via hidden field)
-- Per-image transforms (rotate 90/180/270, square crop, clear)
-- Deterministic shuffle option (randomizes placement)
-- Optional early source downsizing (`Source Max Side`) before layout to reduce memory & upload size
+- Drag & drop reorder (persisted via hidden order field)
+- Per-image transforms (rotate 90/180/270, square crop, clear/reset)
+- Deterministic shuffle option (seeded by count)
+- Optional early source downsizing (`Source Max Side`) to reduce memory/work
 
 ### Output Sizing & Fitting
-- `Max Width` (legacy scale bound)
+- Legacy `Max Width` (pre-scale bound)
 - Explicit `Final Width` / `Final Height`
 - Fill modes:
-	- Auto (if both dims given → cover, else contain)
-	- Contain (fit inside, optional pad to exact size)
-	- Cover (fill & center crop — no empty space)
-	- Stretch-Grid (force size by stretching when layout is grid)
-- Optional `Pad to Exact` (only with contain)
+	- Auto (if both dims → cover; otherwise contain)
+	- Contain (fit fully inside; optional pad to exact if `Pad to Exact` checked / `final_exact=True`)
+	- Cover (fill target box, center crop, no letterbox)
+	- Stretch-Grid (only when layout=grid; forcibly stretches result to requested dims)
+- `final_fill_mode` parameter governs final scaling; `final_exact` only applies to contain.
 
 ### Styling & Effects
-- Background color or transparent (PNG/WebP)
-- Padding between cells
-- Borders (size & color)
-- Corner radius (per cell)
-- Outer margin
-- Gradient overlay (start/end color + vertical/horizontal)
-- Drop shadow (radius & X/Y offset)
-- Optional captions (grid layout, line-per-image order)
+- Background color or full transparency (PNG/WebP)
+- Cell padding, borders (size & color), rounded corners
+- Outer margin (canvas whitespace)
+- Gradient overlay (start / end color, vertical or horizontal)
+- Drop shadow (radius + XY offsets) applied to composite
+- Optional per-image captions (line-per-image; currently grid-oriented)
 
 ### Watermark
-- Text, size, color, opacity, position (corners or center)
-- Stroke outline (size + color) for readability
+- Text, font size, fill color, opacity, position (corners or center)
+- Stroke outline (size + stroke color) for contrast
 
 ### Client-Side Optimization
-- Optional client resize (max side + JPEG quality re-encode) before upload
-- Auto-Fit mode iteratively reduces size & quality until under server upload cap
-- Live status of total upload size & compression actions
+- Optional client resize (max side + JPEG re-encode quality)
+- Auto-Fit iterative mode to meet upload cap
+- Live aggregate size display & compression logs
 
-### Preview & API
-- Inline preview (AJAX `/api/preview`, returns base64 data URL)
-- Download full collage via `/make`
+### Preview & Large Batch Safeguards
+- Instant preview via `/api/preview` (returns base64 data URL JSON)
+- Preview auto-samples if > 80 images (evenly distributed) to keep payload small (`truncated:true` in JSON)
+- Client warns/asks confirmation at very large counts (125+), and caps preview thumbs to avoid memory spikes
 
-### Diagnostics & Dev Endpoints
-- `/health` simple JSON
-- `/diag` JSON summary (templates/static/config)
-- `/diag/page` HTML version
-- `/_routes` enumerates Flask routes
-- Timing header `X-Elapsed-ms` on all responses
+### Async Generation & Progress
+- Start long-running job: `POST /api/start` (multipart form identical to preview/make). Returns `{ job_id }`.
+- Poll progress: `GET /api/progress/<job_id>` returns `{status, progress, message, image?}` where `image` appears when `status=done`.
+- Status values: queued → running → done | error
+- Progress is a float 0..1 with textual phase messages (loading, downscaled, ordering, rendering, etc.)
+- Async path avoids blocking UI on large image sets or complex layouts (spiral / hex with many items).
+
+### Direct Download
+- Traditional synchronous form submit to `/make` still supported (immediate binary response)
+- Async mode supplies base64; user JS converts to download link
 
 ### Theming / UI
-- Light & dark themes (cookie toggled)
-- Modern card layout, responsive grids, accessible focus states
+- Light & dark themes (cookie toggled via `/toggle-dark` fetch)
+- Responsive layout & accessible focus styles
 
 ### Formats & Quality
-- Output: PNG (lossless), JPEG, WebP (quality adjustable)
+- Output: PNG (lossless), JPEG, WebP (`quality` range with clamping safeguards)
+
+### Diagnostics / Dev Endpoints
+- `/health` basic JSON health
+- `/diag` JSON summary; `/diag/page` HTML variant
+- `/_routes` enumerates Flask routes
+- All responses carry `X-Elapsed-ms` timing header
 
 ## Tech Stack
-- Python 3.11+/3.13: Flask, Pillow
-- Vanilla JS (no bundler) for drag/reorder, preview, client compression
-- CSS (hand-authored design system tokens)
-- Pytest test suite (14 tests) covering layouts, formats, transforms, watermark, preview route
+- Python 3.11+/3.13: Flask + Pillow
+- Vanilla JS (no build step) for drag/reorder, preview, async polling, client compression
+- Pure CSS design tokens & layout
+- Pytest suite (20+ tests) covering: every layout (grid, masonry, justified, circle, diagonal, hex, spiral), output formats, transforms, watermark, sizing/fill modes, preview & route behavior
 
 ## Environment Config
-`MAX_UPLOAD_MB` (default 25) — total multipart payload cap.
+`MAX_UPLOAD_MB` (default 25) — total multipart payload cap (enforced by Flask `MAX_CONTENT_LENGTH`).
 
 ## Install
 ```bash
@@ -85,42 +114,62 @@ pip install -r requirements.txt
 ```bash
 python app.py
 ```
-App binds to port 5001 by default (port 5000 reserved on macOS by ControlCenter). Browse:
+App binds to port 5001 by default (port 5000 reserved by macOS ControlCenter). Visit:
 http://127.0.0.1:5001/
 
-## Usage Tips
-- Want exact dimensions with no blank space? Provide both Final Width & Height and set Fill Mode to Auto or Cover.
-- Need exact canvas with padding? Use Contain + Pad to Exact.
-- Large batch hitting upload limit: enable Client Compression (Auto Fit) AND/OR set Source Max Side.
-- Preserve transparency: choose PNG or WebP + Transparent checkbox.
+## Quick Usage Tips
+- Want exact dimensions w/out letterbox: set both Final Width & Height → Fill Mode Auto (→ Cover) or explicit Cover.
+- Need exact canvas while preserving aspect: Contain + Pad to Exact.
+- Avoid upscaling sources: supply a sensible `Source Max Side` (e.g. 1600) so huge originals are downscaled early.
+- Many images slow preview? Use async generation or raise spiral angle step to spread out faster.
+- Preserve transparency: PNG or WebP + Transparent background.
+
+## API Overview
+Synchronous build (binary response): `POST /make`
+Preview (sampled / base64 JSON): `POST /api/preview`
+Async start: `POST /api/start` → `{job_id}`
+Async progress / result: `GET /api/progress/<job_id>`
+Toggle dark mode cookie: `POST /toggle-dark`
+
+Example async (curl):
+```bash
+# Start
+curl -F "images=@one.png" -F "images=@two.jpg" -F layout=spiral http://127.0.0.1:5001/api/start
+# Progress
+curl http://127.0.0.1:5001/api/progress/<job_id>
+```
+
+`image` field (when done) is a `data:<mime>;base64,...` string; decode if you need raw bytes.
 
 ## Tests
 ```bash
 pytest -q
 ```
-All current tests must pass (expect 14 green). Add new ones for new layouts or processing behaviors.
+All tests should pass (20+). Add new tests for any new layout behaviors, scaling modes, or visual transforms before refactoring core logic.
 
 ## Potential Next Enhancements
-- Crop anchor / focal point for cover mode
-- Shared parameter parsing helper (reduce duplication in `app.py` routes)
-- Progress bar for client compression + cancellation
-- Gallery of previous outputs (local only, optional)
-- Focal point UI per image
-
-## Known Issues (to address next session)
-- Download & Dark Toggle submit buttons reportedly not triggering (needs repro: verify network POST to /make, check for JS prevention or missing required inputs).
+- Job cancellation & expiration cleanup for async queue
+- README parameter reference table (auto-generated) / screenshot gallery
+- Optional no-upscale guard for final sizing
+- Focal point / smart crop for cover mode
+- Cancel / pause for client compression and upload
+- GitHub Actions CI workflow (pytest on push) & code coverage badge
+- Export to PSD / layered file (experimental)
 
 ## Security / Production Notes
-- Local-only design; no persistence. For production add: CSP/security headers, rate limiting, hardened file validation, and secret rotation.
-- Replace `SECRET_KEY` if sessions (flash storage) need stronger guarantees.
+- Designed for local/offline use (no persistence). For production consider: CSP & security headers, rate limiting, MIME sniff prevention, strict file type validation, per-user storage isolation.
+- Replace `SECRET_KEY` for any real session usage.
 
 ## License
-MIT (adjust if needed)
+MIT (adjust as desired)
 
 ---
-Maintainer Quick Start Checklist:
+### Maintainer Quick Start Checklist
 1. Activate venv & install deps.
 2. Run `python app.py` (port 5001).
-3. Open `/` and test an upload + inline preview.
-4. Run test suite before changes (`pytest -q`).
-5. Add tests for any new behavior (esp. sizing logic) before refactors.
+3. Open `/` and test an upload + preview + async generate.
+4. Run tests (`pytest -q`) before committing.
+5. Add tests for new behavior (especially resizing / layout math) before refactors.
+6. Update README + changelog when adding layouts or parameters.
+
+Happy collaging!
